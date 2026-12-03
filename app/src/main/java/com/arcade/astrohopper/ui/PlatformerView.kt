@@ -17,6 +17,11 @@ class PlatformerView(context: Context, val onExit: () -> Unit = {}) : View(conte
     val renderer = GameRenderer()
     val worldPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
+    // Fixed 14-tile (672px) virtual height so tiles/sprites are large & secret room stays hidden
+    val virtualHeight = 14f * 48f
+    var worldScale = 1f
+    var virtualWidth = 1280f
+
     var screenState: ScreenState = ScreenState.START_MENU
     var state: ScreenState
         get() = screenState
@@ -90,7 +95,11 @@ class PlatformerView(context: Context, val onExit: () -> Unit = {}) : View(conte
         loadStage(0); screenState = ScreenState.PLAYING
     }
 
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) = hud.layoutButtons(w.toFloat(), h.toFloat())
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        worldScale = (h / virtualHeight).coerceAtLeast(0.5f)
+        virtualWidth = w / worldScale
+        hud.layoutButtons(w.toFloat(), h.toFloat())
+    }
 
     override fun onDraw(canvas: Canvas) {
         val now = System.nanoTime()
@@ -98,11 +107,16 @@ class PlatformerView(context: Context, val onExit: () -> Unit = {}) : View(conte
         lastFrameNs = now
         if (screenState == ScreenState.PLAYING) {
             worldTime += dt
-            physics.update(dt, hud.leftHeld, hud.rightHeld, hud.downHeld, hud.jumpHeld)
+            physics.update(dt, hud.joyX, hud.joyY > 0.55f, hud.jumpHeld)
         }
         renderer.drawParallaxBackground(canvas, width.toFloat(), height.toFloat(), camX, worldTime, level.config)
-        canvas.save(); canvas.translate(-camX, -camY)
-        for (r in 0 until level.rows) for (c in 0 until level.cols) {
+
+        canvas.save()
+        canvas.scale(worldScale, worldScale)
+        canvas.translate(-camX, -camY)
+        val startRow = if (player.y >= 16 * 48f) 16 else 0
+        val endRow = if (player.y >= 16 * 48f) level.rows - 1 else 13
+        for (r in startRow..endRow) for (c in 0 until level.cols) {
             val t = level.getTile(c, r)
             if (t != TileType.EMPTY) renderer.drawTile(canvas, t, c * 48f, r * 48f, 48f, worldTime, level.config)
         }
@@ -116,6 +130,7 @@ class PlatformerView(context: Context, val onExit: () -> Unit = {}) : View(conte
         }
         renderer.drawPlayer(canvas, player, worldTime)
         canvas.restore()
+
         hud.draw(canvas, width.toFloat(), height.toFloat())
         postInvalidateOnAnimation()
     }
