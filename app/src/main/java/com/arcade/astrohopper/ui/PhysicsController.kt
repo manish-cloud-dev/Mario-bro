@@ -27,14 +27,13 @@ class PhysicsController(private val v: PlatformerView) {
         v.sound.playFireball()
     }
 
-    fun update(dt: Float, left: Boolean, right: Boolean, down: Boolean, jumpHeld: Boolean) {
+    fun update(dt: Float, joyX: Float, downHeld: Boolean, jumpHeld: Boolean) {
         val p = v.player
         if (p.invulnTimer > 0f) p.invulnTimer -= dt
         if (p.starTimer > 0f) p.starTimer -= dt
         if (p.coyoteTimer > 0f) p.coyoteTimer -= dt
         if (p.onGround && p.hasJetpack) p.jetpackFuel = 1f
 
-        // Moving platforms & exact deltaX carry
         v.platforms.forEach { plat ->
             val oldX = plat.x
             plat.x += plat.speed * plat.dir * dt
@@ -44,15 +43,13 @@ class PhysicsController(private val v: PlatformerView) {
         }
         p.ridingPlatform?.let { p.x += it.deltaX }
 
-        val speed = if (p.isStarActive) 340f else 260f
-        p.vx = when {
-            left -> { p.facingRight = false; -speed }
-            right -> { p.facingRight = true; speed }
-            else -> 0f
-        }
+        val maxSpeed = if (p.isStarActive) 350f else 280f
+        if (abs(joyX) > 0.12f) {
+            p.facingRight = joyX > 0f
+            p.vx = joyX * maxSpeed
+        } else p.vx = 0f
 
-        // Secret Underground Warp Pipe check (▼ button while standing on glowing pipe)
-        if (down && p.onGround) {
+        if (downHeld && p.onGround) {
             val col = ((p.x + p.width * 0.5f) / 48f).toInt()
             val row = ((p.y + p.height + 4f) / 48f).toInt()
             v.level.config.warpPipes.firstOrNull { abs(it.entryCol - col) <= 1 && it.entryRow == row }?.let { pipe ->
@@ -63,10 +60,10 @@ class PhysicsController(private val v: PlatformerView) {
         val grav = if (!jumpHeld && p.vy < -220f) 2400f else 1550f
         p.vy = (p.vy + grav * dt).coerceAtMost(920f)
         moveAndCollide(dt)
-        updateCollectiblesAndCombat(dt)
+        updateItemsAndEnemies(dt)
 
-        v.camX = (p.x - v.width * 0.35f).coerceIn(0f, (v.level.cols * 48f - v.width).coerceAtLeast(0f))
-        v.camY = if (p.y > 15 * 48f) 15 * 48f else 0f
+        v.camX = (p.x - v.virtualWidth * 0.35f).coerceIn(0f, (v.level.cols * 48f - v.virtualWidth).coerceAtLeast(0f))
+        v.camY = if (p.y >= 16 * 48f) 16 * 48f else 0f
     }
 
     private fun moveAndCollide(dt: Float) {
@@ -85,9 +82,9 @@ class PhysicsController(private val v: PlatformerView) {
                 return
             }
             if (t.solid) {
-                if (p.vy >= 0f && p.y + p.height - p.vy * dt <= r * 48f + 10f) {
+                if (p.vy >= 0f && p.y + p.height - p.vy * dt <= r * 48f + 12f) {
                     p.y = r * 48f - p.height; p.vy = 0f; p.onGround = true; p.coyoteTimer = 0.1f
-                } else if (p.vy < 0f && p.y - p.vy * dt >= (r + 1) * 48f - 10f) {
+                } else if (p.vy < 0f && p.y - p.vy * dt >= (r + 1) * 48f - 12f) {
                     p.y = (r + 1) * 48f; p.vy = 40f; hitBlock(c, r, t)
                 }
             }
@@ -97,7 +94,7 @@ class PhysicsController(private val v: PlatformerView) {
                 p.y = plat.y - p.height; p.vy = 0f; p.onGround = true; p.ridingPlatform = plat
             }
         }
-        if (p.y in (14 * 48f)..(16.5f * 48f)) v.hurtPlayer()
+        if (p.y in (13.6f * 48f)..(15.8f * 48f)) v.hurtPlayer()
     }
 
     private fun hitBlock(c: Int, r: Int, t: TileType) {
@@ -115,14 +112,30 @@ class PhysicsController(private val v: PlatformerView) {
         }
     }
 
-    private fun updateCollectiblesAndCombat(dt: Float) {
+    private fun updateItemsAndEnemies(dt: Float) {
         val p = v.player
         val pRect = RectF(p.x, p.y, p.x + p.width, p.y + p.height)
         v.worldCoins.removeAll { c -> if (RectF.intersects(pRect, c)) { v.awardCoin(1); true } else false }
 
+        // Power-up items emerge, then fall with gravity onto the floor so player can reach them!
         v.items.forEach { it ->
             if (it.collected) return@forEach
-            if (it.emerging) { it.y -= 60f * dt; if (it.y <= it.emergeY) it.emerging = false } else it.x += it.vx * dt
+            if (it.emerging) {
+                it.y -= 75f * dt
+                if (it.y <= it.emergeY) { it.emerging = false; it.vy = 0f }
+            } else {
+                it.vy = (it.vy + 1200f * dt).coerceAtMost(700f)
+                it.x += it.vx * dt
+                it.y += it.vy * dt
+                val footCol = ((it.x + 18f) / 48f).toInt()
+                val footRow = ((it.y + 36f) / 48f).toInt()
+                if (v.level.getTile(footCol, footRow).solid) {
+                    it.y = footRow * 48f - 36f; it.vy = 0f
+                }
+                val wallCol = ((if (it.vx > 0f) it.x + 36f else it.x) / 48f).toInt()
+                val midRow = ((it.y + 18f) / 48f).toInt()
+                if (v.level.getTile(wallCol, midRow).solid) it.vx = -it.vx
+            }
             if (RectF.intersects(pRect, RectF(it.x, it.y, it.x + 36f, it.y + 36f))) {
                 it.collected = true; v.score += 500; v.sound.playPowerUp()
                 when (it.type) {
