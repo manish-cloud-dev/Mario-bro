@@ -42,6 +42,23 @@ class GameRenderer {
             c.drawCircle(cx + 46f, cy, 22f, paint)
         }
     }
+    
+    fun drawLifeHearts(c: Canvas, lives: Int, maxDisplay: Int = 5) {
+        val count = lives.coerceIn(0, maxDisplay)
+        for (i in 0 until count) {
+            val hx = 28f + i * 34f
+            val hy = 66f
+            paint.color = 0xFFFF1744.toInt()
+            c.drawCircle(hx + 7f, hy + 7f, 7f, paint)
+            c.drawCircle(hx + 17f, hy + 7f, 7f, paint)
+            path.reset()
+            path.moveTo(hx, hy + 9f)
+            path.lineTo(hx + 24f, hy + 9f)
+            path.lineTo(hx + 12f, hy + 23f)
+            path.close()
+            c.drawPath(path, paint)
+        }
+    }
 
     fun drawTile(c: Canvas, tile: TileType, x: Float, y: Float, s: Float, time: Float, cfg: StageConfig) {
         when (tile) {
