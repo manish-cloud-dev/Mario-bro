@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Red Cap -->
+    <path
+        android:fillColor="#E53935"
+        android:pathData="M34,42 C34,28 74,28 74,42 L78,46 L30,46 Z" />
+    <!-- Helmet Visor / Face -->
+    <path
+        android:fillColor="#FFE0B2"
+        android:pathData="M36,46 L72,46 L72,66 C72,74 36,74 36,66 Z" />
+    <!-- Gold Star Emblem on Cap -->
+    <path
+        android:fillColor="#FFD600"
+        android:pathData="M54,31 L56,37 L62,37 L57,40 L59,45 L54,42 L49,45 L51,40 L46,37 L52,37 Z" />
+</vector>
