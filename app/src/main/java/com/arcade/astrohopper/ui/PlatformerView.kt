@@ -9,6 +9,7 @@ import com.arcade.astrohopper.world.*
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 
 class PlatformerView(
     context: Context,
@@ -28,9 +29,9 @@ class PlatformerView(
     private var coins = 0
     private var stageTimer = 300f
     private var cameraX = 0f
+    private var ridingPlatform: MovingPlatform? = null
     private var lastFrameNs = System.nanoTime()
 
-    // Multi-touch control flags & rectangles
     private var leftHeld = false
     private var rightHeld = false
     private var jumpHeld = false
@@ -58,6 +59,7 @@ class PlatformerView(
         powerUps.clear()
         fireballs.clear()
         popCoins.clear()
+        ridingPlatform = null
 
         if (resetStats) {
             score = 0
@@ -85,7 +87,13 @@ class PlatformerView(
 
         if (player.invulnTimer > 0f) player.invulnTimer -= dt
 
-        // Horizontal acceleration & friction
+        // Carry player horizontally when standing on a moving platform
+        ridingPlatform?.let { mp ->
+            if (player.onGround) {
+                player.x = max(0f, player.x + mp.vx * dt)
+            }
+        }
+
         val targetVx = when {
             leftHeld && !rightHeld -> -290f
             rightHeld && !leftHeld -> 290f
@@ -99,27 +107,22 @@ class PlatformerView(
             player.animTimer = 0f
         }
 
-        // Coyote time & variable jump height gravity
         if (player.onGround) player.coyoteTimer = 0.10f else player.coyoteTimer -= dt
         val gravity = if (player.vy < 0f && jumpHeld) 1150f else 1950f
         player.vy = (player.vy + gravity * dt).coerceAtMost(820f)
 
-        // Move X & resolve tile collisions
         player.x = max(0f, player.x + player.vx * dt)
         resolveHorizontalCollision()
 
-        // Move Y & resolve tile/platform collisions
         player.y += player.vy * dt
         player.onGround = false
         resolveVerticalCollision()
 
-        // Pitfall check
         if (player.y > level.heightTiles * level.tileSize + 60f) {
             screenState = ScreenState.GAME_OVER
             return
         }
 
-        // Flagpole goal check
         if (player.x + player.width >= level.flagX) {
             score += (stageTimer.toInt() * 10)
             screenState = if (stageIndex < StageRepository.stages.lastIndex) {
@@ -157,6 +160,7 @@ class PlatformerView(
         val ts = level.tileSize
         val leftCol = ((player.x + 4f) / ts).toInt()
         val rightCol = ((player.x + player.width - 4f) / ts).toInt()
+        ridingPlatform = null
 
         if (player.vy >= 0f) {
             val botRow = ((player.y + player.height) / ts).toInt()
@@ -168,14 +172,15 @@ class PlatformerView(
                     break
                 }
             }
-            // Moving platforms landing check
             for (mp in level.movingPlatforms) {
-                if (player.x + player.width > mp.x && player.x < mp.x + mp.width &&
-                    player.y + player.height >= mp.y && player.y + player.height <= mp.y + 18f
+                if (player.x + player.width > mp.x + 4f && player.x < mp.x + mp.width - 4f &&
+                    player.y + player.height >= mp.y - 4f && player.y + player.height <= mp.y + 24f
                 ) {
                     player.y = mp.y - player.height
                     player.vy = 0f
                     player.onGround = true
+                    ridingPlatform = mp
+                    break
                 }
             }
         } else {
@@ -218,16 +223,13 @@ class PlatformerView(
     private fun updateEntities(dt: Float) {
         val ts = level.tileSize
 
-        // Moving Platforms
         for (mp in level.movingPlatforms) {
             mp.x += mp.vx * dt
             if (mp.x <= mp.minX || mp.x >= mp.maxX) mp.vx = -mp.vx
         }
 
-        // Pop-up Coins
         popCoins.removeAll { it.life -= dt; it.y += it.vy * dt; it.vy += 1100f * dt; it.life <= 0f }
 
-        // Power-Ups
         for (pu in powerUps) {
             if (!pu.active) continue
             if (pu.kind == PowerUpKind.MUSHROOM) {
@@ -254,7 +256,6 @@ class PlatformerView(
             }
         }
 
-        // Fireballs
         for (fb in fireballs) {
             if (!fb.active) continue
             fb.vy = (fb.vy + 1500f * dt).coerceAtMost(650f)
@@ -274,7 +275,6 @@ class PlatformerView(
             }
         }
 
-        // Enemies & Sliding Shells
         for (e in level.enemies) {
             if (!e.alive) continue
             e.vy = (e.vy + 1500f * dt).coerceAtMost(650f)
@@ -337,7 +337,6 @@ class PlatformerView(
         val worldHeightPx = level.heightTiles * level.tileSize
         val scale = h / worldHeightPx
 
-        // Sky Gradient
         paint.shader = LinearGradient(0f, 0f, 0f, h, level.config.skyTopColor, level.config.skyBottomColor, Shader.TileMode.CLAMP)
         canvas.drawRect(0f, 0f, w, h, paint)
         paint.shader = null
@@ -397,103 +396,83 @@ class PlatformerView(
             canvas.drawRoundRect(mp.x, mp.y, mp.x + mp.width, mp.y + mp.height, 6f, 6f, paint)
         }
     }
- 
     private fun drawEntities(canvas: Canvas) {
-        // Spinning Gold Coins
         for (pc in popCoins) {
             paint.color = 0xFFFFD600.toInt(); canvas.drawOval(pc.x + 2f, pc.y, pc.x + 18f, pc.y + 22f, paint)
             paint.color = 0xFFFF8F00.toInt(); canvas.drawRect(pc.x + 8f, pc.y + 5f, pc.x + 12f, pc.y + 17f, paint)
         }
-
-        // Power-Ups (Spotted Mushroom & Glowing Fire Flower)
         for (pu in powerUps.filter { it.active }) {
             if (pu.kind == PowerUpKind.MUSHROOM) {
-                paint.color = 0xFFFFE0B2.toInt() // Stem
+                paint.color = 0xFFFFE0B2.toInt()
                 canvas.drawRoundRect(pu.x + 9f, pu.y + 18f, pu.x + 27f, pu.y + 36f, 6f, 6f, paint)
-                paint.color = 0xFFE53935.toInt() // Red Cap
+                paint.color = 0xFFE53935.toInt()
                 canvas.drawArc(pu.x + 2f, pu.y + 2f, pu.x + 34f, pu.y + 32f, 180f, 180f, true, paint)
-                paint.color = Color.WHITE // White Spots
+                paint.color = Color.WHITE
                 canvas.drawCircle(pu.x + 12f, pu.y + 12f, 4f, paint)
                 canvas.drawCircle(pu.x + 24f, pu.y + 12f, 4f, paint)
             } else {
-                paint.color = 0xFF43A047.toInt() // Stem
-                canvas.drawRect(pu.x + 15f, pu.y + 18f, pu.x + 21f, pu.y + 36f, paint)
-                paint.color = 0xFFFF3D00.toInt() // Outer Petals
-                canvas.drawOval(pu.x + 4f, pu.y + 4f, pu.x + 32f, pu.y + 24f, paint)
-                paint.color = 0xFFFFD600.toInt() // Center
-                canvas.drawOval(pu.x + 10f, pu.y + 8f, pu.x + 26f, pu.y + 20f, paint)
+                paint.color = 0xFF43A047.toInt(); canvas.drawRect(pu.x + 15f, pu.y + 18f, pu.x + 21f, pu.y + 36f, paint)
+                paint.color = 0xFFFF3D00.toInt(); canvas.drawOval(pu.x + 4f, pu.y + 4f, pu.x + 32f, pu.y + 24f, paint)
+                paint.color = 0xFFFFD600.toInt(); canvas.drawOval(pu.x + 10f, pu.y + 8f, pu.x + 26f, pu.y + 20f, paint)
             }
         }
-
-        // Fireballs
         for (fb in fireballs.filter { it.active }) {
             paint.color = 0xFFFF3D00.toInt(); canvas.drawCircle(fb.x + 8f, fb.y + 8f, 9f, paint)
             paint.color = 0xFFFFEA00.toInt(); canvas.drawCircle(fb.x + 8f, fb.y + 8f, 5f, paint)
         }
-
-        // Enemies (Shaped Walker Bots & Shell Troopers)
         for (e in level.enemies.filter { it.alive }) {
             if (e.kind == EnemyKind.WALKER_BOT) {
-                paint.color = 0xFFFFE0B2.toInt() // Body
+                paint.color = 0xFFFFE0B2.toInt()
                 canvas.drawRoundRect(e.x + 8f, e.y + 16f, e.x + 28f, e.y + 30f, 6f, 6f, paint)
-                paint.color = 0xFF6D4C41.toInt() // Mushroom Dome Head
+                paint.color = 0xFF6D4C41.toInt()
                 canvas.drawArc(e.x + 1f, e.y, e.x + 35f, e.y + 32f, 180f, 180f, true, paint)
-                paint.color = 0xFF212121.toInt() // Feet
+                paint.color = 0xFF212121.toInt()
                 canvas.drawOval(e.x + 3f, e.y + 26f, e.x + 16f, e.y + 34f, paint)
                 canvas.drawOval(e.x + 20f, e.y + 26f, e.x + 33f, e.y + 34f, paint)
-                paint.color = Color.WHITE // Angry Eyes
+                paint.color = Color.WHITE
                 canvas.drawCircle(e.x + 13f, e.y + 12f, 3f, paint)
                 canvas.drawCircle(e.x + 23f, e.y + 12f, 3f, paint)
             } else {
-                // Green Shell Dome
                 paint.color = 0xFF00C853.toInt()
                 canvas.drawArc(e.x + 2f, e.y + (if (e.isShell) 4f else 14f), e.x + 34f, e.y + e.height, 180f, 180f, true, paint)
-                paint.color = 0xFFFFF9C4.toInt() // Shell Rim
+                paint.color = 0xFFFFF9C4.toInt()
                 canvas.drawRect(e.x + 3f, e.y + e.height - 8f, e.x + 33f, e.y + e.height - 3f, paint)
                 if (!e.isShell) {
-                    paint.color = 0xFFFFD54F.toInt() // Trooper Head
+                    paint.color = 0xFFFFD54F.toInt()
                     canvas.drawCircle(e.x + (if (e.vx < 0f) 9f else 27f), e.y + 12f, 9f, paint)
                 }
             }
         }
-
-        // Hero Character (Cap, Visor/Face, Shirt, Overalls & Animated Boots)
         if (player.invulnTimer <= 0f || ((player.invulnTimer * 16).toInt() % 2 == 0)) {
             val px = player.x; val py = player.y; val pw = player.width; val ph = player.height
             val dir = if (player.facingRight) 1f else -1f
             val shirtColor = if (player.powerState == PowerState.FIRE) Color.WHITE else 0xFFE53935.toInt()
             val overallColor = if (player.powerState == PowerState.FIRE) 0xFFD32F2F.toInt() else 0xFF1565C0.toInt()
 
-            // Animated Boots
-            val stride = kotlin.math.sin(player.animTimer) * 5f
+            val stride = sin(player.animTimer) * 5f
             paint.color = 0xFF4E342E.toInt()
             canvas.drawRoundRect(px + 3f + stride, py + ph - 9f, px + 16f + stride, py + ph, 4f, 4f, paint)
             canvas.drawRoundRect(px + 18f - stride, py + ph - 9f, px + 31f - stride, py + ph, 4f, 4f, paint)
 
-            // Torso Shirt & Overalls
             paint.color = shirtColor
             canvas.drawRoundRect(px + 5f, py + ph * 0.40f, px + pw - 5f, py + ph * 0.72f, 6f, 6f, paint)
             paint.color = overallColor
             canvas.drawRoundRect(px + 6f, py + ph * 0.54f, px + pw - 6f, py + ph - 7f, 5f, 5f, paint)
 
-            // Head & Face
             val headR = pw * 0.38f
             val headCy = py + headR + 4f
             paint.color = 0xFFFFCC80.toInt()
             canvas.drawCircle(px + pw * 0.5f, headCy, headR, paint)
 
-            // Cap & Brim
             paint.color = shirtColor
             canvas.drawArc(px + 3f, py, px + pw - 3f, py + headR * 1.9f, 180f, 180f, true, paint)
             val brimX = if (player.facingRight) px + pw * 0.45f else px
             canvas.drawRect(brimX, py + headR * 0.85f, brimX + pw * 0.55f, py + headR * 1.15f, paint)
 
-            // Eye
             paint.color = 0xFF212121.toInt()
             canvas.drawCircle(px + pw * 0.5f + dir * 5f, headCy, 2.5f, paint)
         }
     }
-
     private fun drawHudAndControls(canvas: Canvas, w: Float, h: Float) {
         textPaint.color = Color.WHITE; textPaint.textSize = 26f; textPaint.typeface = Typeface.DEFAULT_BOLD
         canvas.drawText("SCORE: $score   COINS: $coins   ${level.config.title}   TIME: ${stageTimer.toInt()}", 28f, 52f, textPaint)
@@ -574,13 +553,13 @@ class PlatformerView(
         leftHeld = false; rightHeld = false; jumpHeld = false
         if (event.actionMasked != MotionEvent.ACTION_UP && event.actionMasked != MotionEvent.ACTION_CANCEL) {
             for (p in 0 until event.pointerCount) {
-if (event.actionMasked == MotionEvent.ACTION_POINTER_UP && p == idx) continue
-val px = event.getX(p); val py = event.getY(p)
-if (leftBtn.contains(px, py)) leftHeld = true
-if (rightBtn.contains(px, py)) rightHeld = true
-if (jumpBtn.contains(px, py)) jumpHeld = true
-}
-}
-return true
-}
+                if (event.actionMasked == MotionEvent.ACTION_POINTER_UP && p == idx) continue
+                val px = event.getX(p); val py = event.getY(p)
+                if (leftBtn.contains(px, py)) leftHeld = true
+                if (rightBtn.contains(px, py)) rightHeld = true
+                if (jumpBtn.contains(px, py)) jumpHeld = true
+            }
+        }
+        return true
+    }
 }
