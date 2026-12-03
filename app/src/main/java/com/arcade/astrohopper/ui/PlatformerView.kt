@@ -10,13 +10,18 @@ import com.arcade.astrohopper.audio.RetroSoundEngine
 import com.arcade.astrohopper.model.*
 import com.arcade.astrohopper.world.LevelMap
 import com.arcade.astrohopper.world.StageRepository
+import com.arcade.astrohopper.world.TileType
 
-class PlatformerView(context: Context, val onExit: () -> Unit) : View(context) {
+class PlatformerView(context: Context, val onExit: () -> Unit = {}) : View(context) {
     val sound = RetroSoundEngine()
     val renderer = GameRenderer()
     val worldPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
-    var state = ScreenState.START_MENU
+    var screenState: ScreenState = ScreenState.START_MENU
+    var state: ScreenState
+        get() = screenState
+        set(value) { screenState = value }
+
     var stageIdx = 0
     var level = LevelMap(StageRepository.stages[0])
     val player = Player()
@@ -75,14 +80,14 @@ class PlatformerView(context: Context, val onExit: () -> Unit) : View(context) {
             player.invulnTimer = 1.8f; sound.playWarpPipe(); return
         }
         lives = (lives - 1).coerceAtLeast(0); sound.playBossRoar()
-        if (lives <= 0) state = ScreenState.GAME_OVER
+        if (lives <= 0) screenState = ScreenState.GAME_OVER
         else { player.invulnTimer = 2.0f; loadStage(stageIdx) }
     }
 
     fun resetNewRun() {
         lives = 3; score = 0; coins = 0
         player.power = PowerState.SMALL; player.hasJetpack = false; player.starTimer = 0f
-        loadStage(0); state = ScreenState.PLAYING
+        loadStage(0); screenState = ScreenState.PLAYING
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) = hud.layoutButtons(w.toFloat(), h.toFloat())
@@ -91,7 +96,7 @@ class PlatformerView(context: Context, val onExit: () -> Unit) : View(context) {
         val now = System.nanoTime()
         val dt = ((now - lastFrameNs) / 1_000_000_000f).coerceIn(0.001f, 0.033f)
         lastFrameNs = now
-        if (state == ScreenState.PLAYING) {
+        if (screenState == ScreenState.PLAYING) {
             worldTime += dt
             physics.update(dt, hud.leftHeld, hud.rightHeld, hud.downHeld, hud.jumpHeld)
         }
@@ -99,8 +104,7 @@ class PlatformerView(context: Context, val onExit: () -> Unit) : View(context) {
         canvas.save(); canvas.translate(-camX, -camY)
         for (r in 0 until level.rows) for (c in 0 until level.cols) {
             val t = level.getTile(c, r)
-            if (t != com.arcade.astrohopper.world.TileType.EMPTY)
-                renderer.drawTile(canvas, t, c * 48f, r * 48f, 48f, worldTime, level.config)
+            if (t != TileType.EMPTY) renderer.drawTile(canvas, t, c * 48f, r * 48f, 48f, worldTime, level.config)
         }
         platforms.forEach { worldPaint.color = 0xFFFFB300.toInt(); canvas.drawRoundRect(it.x, it.y, it.x + it.width, it.y + it.height, 6f, 6f, worldPaint) }
         worldCoins.forEach { worldPaint.color = 0xFFFFD600.toInt(); canvas.drawOval(it, worldPaint) }
