@@ -87,19 +87,22 @@ class PlatformerView(
 
         if (player.invulnTimer > 0f) player.invulnTimer -= dt
 
-        // Carry player horizontally when standing on a moving platform
-        ridingPlatform?.let { mp ->
-            if (player.onGround) {
-                player.x = max(0f, player.x + mp.vx * dt)
+        for (mp in level.movingPlatforms) {
+            val oldX = mp.x
+            mp.x += mp.vx * dt
+            if (mp.x <= mp.minX) { mp.x = mp.minX; mp.vx = abs(mp.vx) }
+            if (mp.x >= mp.maxX) { mp.x = mp.maxX; mp.vx = -abs(mp.vx) }
+            if (ridingPlatform === mp) {
+                player.x = max(0f, player.x + (mp.x - oldX))
             }
         }
 
         val targetVx = when {
-            leftHeld && !rightHeld -> -290f
-            rightHeld && !leftHeld -> 290f
+            leftHeld && !rightHeld -> -330f
+            rightHeld && !leftHeld -> 330f
             else -> 0f
         }
-        player.vx += (targetVx - player.vx) * min(1f, dt * 14f)
+        player.vx += (targetVx - player.vx) * min(1f, dt * 16f)
         if (abs(player.vx) > 10f) {
             player.facingRight = player.vx > 0f
             player.animTimer += dt * 10f
@@ -107,9 +110,9 @@ class PlatformerView(
             player.animTimer = 0f
         }
 
-        if (player.onGround) player.coyoteTimer = 0.10f else player.coyoteTimer -= dt
-        val gravity = if (player.vy < 0f && jumpHeld) 1150f else 1950f
-        player.vy = (player.vy + gravity * dt).coerceAtMost(820f)
+        if (player.onGround) player.coyoteTimer = 0.12f else player.coyoteTimer -= dt
+        val gravity = if (player.vy < 0f && jumpHeld) 1050f else 1850f
+        player.vy = (player.vy + gravity * dt).coerceAtMost(840f)
 
         player.x = max(0f, player.x + player.vx * dt)
         resolveHorizontalCollision()
@@ -222,12 +225,6 @@ class PlatformerView(
 
     private fun updateEntities(dt: Float) {
         val ts = level.tileSize
-
-        for (mp in level.movingPlatforms) {
-            mp.x += mp.vx * dt
-            if (mp.x <= mp.minX || mp.x >= mp.maxX) mp.vx = -mp.vx
-        }
-
         popCoins.removeAll { it.life -= dt; it.y += it.vy * dt; it.vy += 1100f * dt; it.life <= 0f }
 
         for (pu in powerUps) {
@@ -247,8 +244,7 @@ class PlatformerView(
                 pu.active = false
                 score += 500
                 if (pu.kind == PowerUpKind.MUSHROOM && player.powerState == PowerState.SMALL) {
-                    player.y -= 26f
-                    player.powerState = PowerState.SUPER
+                    player.y -= 26f; player.powerState = PowerState.SUPER
                 } else {
                     if (player.powerState == PowerState.SMALL) player.y -= 26f
                     player.powerState = PowerState.FIRE
@@ -294,7 +290,7 @@ class PlatformerView(
             if (overlaps(player.x, player.y, player.width, player.height, e.x, e.y, e.width, e.height)) {
                 val stomped = player.vy > 0f && (player.y + player.height - e.y) < 24f
                 if (stomped) {
-                    player.vy = -440f
+                    player.vy = -480f
                     score += 150
                     if (e.kind == EnemyKind.WALKER_BOT) e.alive = false
                     else if (!e.isShell) { e.isShell = true; e.shellSliding = false }
@@ -396,6 +392,7 @@ class PlatformerView(
             canvas.drawRoundRect(mp.x, mp.y, mp.x + mp.width, mp.y + mp.height, 6f, 6f, paint)
         }
     }
+
     private fun drawEntities(canvas: Canvas) {
         for (pc in popCoins) {
             paint.color = 0xFFFFD600.toInt(); canvas.drawOval(pc.x + 2f, pc.y, pc.x + 18f, pc.y + 22f, paint)
@@ -542,7 +539,7 @@ class PlatformerView(
         if (event.actionMasked == MotionEvent.ACTION_DOWN || event.actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
             if (pauseBtn.contains(x, y)) { screenState = ScreenState.PAUSED; return true }
             if (jumpBtn.contains(x, y) && (player.onGround || player.coyoteTimer > 0f)) {
-                player.vy = -660f; player.onGround = false; player.coyoteTimer = 0f
+                player.vy = -760f; player.onGround = false; player.coyoteTimer = 0f
             }
             if (fireBtn.contains(x, y) && player.powerState == PowerState.FIRE && fireballs.count { it.active } < 3) {
                 val vx = if (player.facingRight) 460f else -460f
